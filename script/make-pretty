@@ -27,216 +27,26 @@
 #  POSSIBILITY OF SUCH DAMAGE.
 #
 
-#
-# The script to check or format source code of OpenThread.
-#
-# Format c/c++, markdown, python, and shell:
-#
-#     script/make-pretty
-#
-# Format c/c++ only:
-#
-#     script/make-pretty clang-format
-#
-# Format markdown only:
-#
-#     script/make-pretty markdown
-#
-# Format python only:
-#
-#     script/make-pretty python
-#
-# Format shell only:
-#
-#     script/make-pretty shell
-#
-# Check only:
-#
-#     script/make-pretty check clang-format
-#     script/make-pretty check markdown
-#     script/make-pretty check python
-#     script/make-pretty check shell
-#
-
 set -euo pipefail
+unset CDPATH
 
-# ==============================================================================
-# Bash definitions
+source_path="${BASH_SOURCE[0]}"
+while [[ -L ${source_path} ]]; do
+    script_dir="$(cd -P -- "$(dirname -- "${source_path}")" && pwd)"
+    source_path="$(readlink "${source_path}")"
+    if [[ ${source_path} != /* ]]; then
+        source_path="${script_dir}/${source_path}"
+    fi
+done
 
-if [[ -n ${BASH_SOURCE[0]} ]]; then
-    script_path="${BASH_SOURCE[0]}"
-else
-    script_path="$0"
+script_dir="$(cd -P -- "$(dirname -- "${source_path}")" && pwd)"
+repo_dir="$(cd -P -- "${script_dir}/.." && pwd)"
+openthread_make_pretty="${repo_dir}/openthread/script/make-pretty"
+
+if [[ ! -f ${openthread_make_pretty} ]]; then
+    echo "ERROR: '${openthread_make_pretty}' not found; run 'git submodule update --init openthread' first." >&2
+    exit 1
 fi
-script_dir="$(realpath "$(dirname "${script_path}")")"
-repo_dir="$(dirname "${script_dir}")"
 
-OT_BUILD_JOBS=$(getconf _NPROCESSORS_ONLN)
-readonly OT_BUILD_JOBS
-
-OT_EXCLUDE_DIRS=(openthread third_party '.*/autogen' '.*/config')
-readonly OT_EXCLUDE_DIRS
-
-OT_CLANG_SOURCES=('*.c' '*.cc' '*.cpp' '*.h' '*.hpp')
-readonly OT_CLANG_SOURCES
-
-OT_MARKDOWN_SOURCES=('*.md')
-readonly OT_MARKDOWN_SOURCES
-
-OT_PYTHON_SOURCES=('*.py')
-readonly OT_PYTHON_SOURCES
-
-OT_SCRIPT_DIR="${repo_dir}"/openthread/script
-readonly OT_SCRIPT_DIR
-
-do_clang_format()
-{
-    echo -e '========================================'
-    echo -e '     format c/c++ (clang-format)'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    git ls-files "${OT_CLANG_SOURCES[@]}" | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -t -n1 -P"$OT_BUILD_JOBS" "$OT_SCRIPT_DIR"/clang-format -style=file -i -verbose
-    popd
-}
-
-do_clang_format_check()
-{
-    echo -e '========================================'
-    echo -e '     check c/c++ (clang-format)'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    git ls-files "${OT_CLANG_SOURCES[@]}" | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n1 -P"$OT_BUILD_JOBS" "$OT_SCRIPT_DIR"/clang-format-check
-    popd
-}
-
-do_markdown_format()
-{
-    echo -e '========================================'
-    echo -e '     format markdown'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    git ls-files "${OT_MARKDOWN_SOURCES[@]}" | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs npx prettier@2.0.4 --write
-    popd
-}
-
-do_markdown_check()
-{
-    echo -e '========================================'
-    echo -e '     check markdown'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    git ls-files "${OT_MARKDOWN_SOURCES[@]}" | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs npx prettier@2.0.4 --check
-    popd
-}
-
-do_python_format()
-{
-    echo -e '========================================'
-    echo -e '     format python'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    git ls-files "${OT_PYTHON_SOURCES[@]}" | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OT_BUILD_JOBS" python3 -m yapf --verbose --style '{based_on_style: google, column_limit: 119}' -ipr
-    popd
-}
-
-do_python_check()
-{
-    echo -e '========================================'
-    echo -e '     check python'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    git ls-files "${OT_PYTHON_SOURCES[@]}" | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n10 -P"$OT_BUILD_JOBS" python3 -m yapf --verbose --style '{based_on_style: google, column_limit: 119}' -dpr
-    popd
-}
-
-do_shell_format()
-{
-    echo -e '========================================'
-    echo -e '     format shell'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    git ls-files | xargs shfmt -f | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))" \
-        | xargs -n1 -P"$OT_BUILD_JOBS" shfmt -i 4 -bn -ci -fn -s -w
-    popd
-}
-
-do_shell_check()
-{
-    echo -e '========================================'
-    echo -e '     check shell'
-    echo -e '========================================'
-
-    pushd "${repo_dir}"
-    local files
-    files=$(git ls-files | xargs shfmt -f | grep -v -E "^($(echo "${OT_EXCLUDE_DIRS[@]}" | tr ' ' '|'))")
-    printf '%s\n' "${files[@]}" | xargs -t -n1 -P"$OT_BUILD_JOBS" shfmt -i 4 -bn -ci -fn -s -d
-    printf '%s\n' "${files[@]}" | xargs -t -n1 -P"$OT_BUILD_JOBS" shellcheck -x --source-path="${repo_dir}"
-    popd
-}
-
-do_check()
-{
-    if [ $# == 0 ]; then
-        do_clang_format_check
-        do_markdown_check
-        do_python_check
-        do_shell_check
-    elif [ "$1" == 'clang' ]; then
-        do_clang_format_check
-    elif [ "$1" == 'clang-format' ]; then
-        do_clang_format_check
-    elif [ "$1" == 'markdown' ]; then
-        do_markdown_check
-    elif [ "$1" == 'python' ]; then
-        do_python_check
-    elif [ "$1" == 'shell' ]; then
-        do_shell_check
-    else
-        echo >&2 "Unsupported check: $1. Supported: clang, markdown, python, shell"
-        # 128 for Invalid arguments
-        exit 128
-    fi
-}
-
-main()
-{
-    if [ $# == 0 ]; then
-        do_clang_format
-        do_markdown_format
-        do_python_format
-        do_shell_format
-    elif [ "$1" == 'clang' ]; then
-        do_clang_format
-    elif [ "$1" == 'clang-format' ]; then
-        do_clang_format
-    elif [ "$1" == 'markdown' ]; then
-        do_markdown_format
-    elif [ "$1" == 'python' ]; then
-        do_python_format
-    elif [ "$1" == 'shell' ]; then
-        do_shell_format
-    elif [ "$1" == 'check' ]; then
-        shift
-        do_check "$@"
-    else
-        echo >&2 "Unsupported action: $1. Supported: clang, markdown, python, shell"
-        # 128 for Invalid arguments
-        exit 128
-    fi
-
-}
-
-main "$@"
+cd -- "${repo_dir}"
+exec bash "${openthread_make_pretty}" --exclude '.*/autogen' --exclude '.*/config' "$@"
