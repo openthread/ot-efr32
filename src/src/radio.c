@@ -219,6 +219,14 @@ static otRadioCaps sRadioCapabilities =
      // implementation of otPlatRadioReceiveAt
      | OT_RADIO_CAPS_RECEIVE_TIMING
 #endif
+#if !OPENTHREAD_RADIO                                  \
+    && !(defined(SL_CATALOG_RAIL_UTIL_ANT_DIV_PRESENT) \
+         && (SL_RAIL_UTIL_ANT_DIV_RX_MODE != SL_RAIL_UTIL_ANT_DIV_DISABLED))
+     // `otPlatRadioGetIdleRssi()` is used by the OpenThread core on SoC builds only (an RCP host does
+     // not forward it). With RX antenna diversity, a no-wait RSSI read is usually invalid, so the
+     // capability is left out and the receive sensitivity is used as the noise floor.
+     | OT_RADIO_CAPS_IDLE_RSSI
+#endif
     );
 static uint32_t              sScanFrameCounter    = 0; // How many 'frames' left in the current scan.
 static uint32_t              sScanFrameCounterMax = 0; // Max 'frames' when performing scan
@@ -2158,6 +2166,29 @@ int8_t otPlatRadioGetRssi(otInstance *aInstance)
     }
 
     sEnergyScanStatus = ENERGY_SCAN_STATUS_IDLE;
+exit:
+    return rssi;
+}
+
+int8_t otPlatRadioGetIdleRssi(otInstance *aInstance)
+{
+    OT_UNUSED_VARIABLE(aInstance);
+
+    int16_t railRssi = SL_RAIL_RSSI_INVALID;
+    int8_t  rssi     = OT_RADIO_RSSI_INVALID;
+
+    otEXPECT(sl_ot_rtos_task_can_access_pal());
+
+    // Read only in plain receive. `SL_RAIL_RF_STATE_RX_ACTIVE` (a frame being received) and the
+    // transmit states are excluded, so the reading never includes a frame. `SL_RAIL_GET_RSSI_NO_WAIT`
+    // does not block, and returns `SL_RAIL_RSSI_INVALID` until the receiver has a fresh reading.
+    otEXPECT(sl_rail_get_radio_state(gRailHandle) == SL_RAIL_RF_STATE_RX);
+
+    railRssi = sl_rail_get_rssi(gRailHandle, SL_RAIL_GET_RSSI_NO_WAIT);
+    otEXPECT(railRssi != SL_RAIL_RSSI_INVALID);
+
+    rssi = (int8_t)(railRssi / QUARTER_DBM_IN_DBM);
+
 exit:
     return rssi;
 }
